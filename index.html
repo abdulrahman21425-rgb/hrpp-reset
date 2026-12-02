@@ -11,7 +11,7 @@ body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-s
 h1{font-size:20px;margin:0 0 6px}
 p.sub{margin:0 0 18px;color:#5a6b80;font-size:14px;line-height:1.5}
 label{display:block;font-size:13px;font-weight:600;margin:14px 0 6px}
-input{width:100%;padding:12px;border:1px solid #c9d3df;border-radius:10px;font-size:16px}
+input[type=password],input[type=text]{width:100%;padding:12px;border:1px solid #c9d3df;border-radius:10px;font-size:16px}
 input:focus{outline:2px solid #0f766e;outline-offset:1px}
 button{margin-top:20px;width:100%;padding:14px;border:0;border-radius:10px;background:#0f766e;color:#fff;font-size:16px;font-weight:600}
 button:disabled{opacity:.6}
@@ -19,6 +19,8 @@ button:disabled{opacity:.6}
 .err{color:#b42318}
 .ok{color:#0f766e;font-weight:600}
 .hint{font-size:12px;color:#7b8794;margin-top:18px;line-height:1.5}
+.show{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;font-weight:600;color:#33475b}
+.show input{width:18px;height:18px;margin:0}
 </style>
 </head>
 <body>
@@ -27,14 +29,15 @@ button:disabled{opacity:.6}
   <p class="sub">HR Pocket Pal &middot; تعيين كلمة مرور جديدة</p>
   <form id="f" hidden>
     <label for="p">New password &middot; كلمة المرور الجديدة</label>
-    <input id="p" type="password" autocomplete="new-password" minlength="8" required>
+    <input id="p" type="password" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="8" required>
     <label for="p2">Confirm password &middot; تأكيد كلمة المرور</label>
-    <input id="p2" type="password" autocomplete="new-password" minlength="8" required>
+    <input id="p2" type="password" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="8" required>
+    <label class="show"><input id="show" type="checkbox"> Show password &middot; إظهار كلمة المرور</label>
     <button id="b" type="submit">Save password &middot; حفظ كلمة المرور</button>
   </form>
   <p id="msg" class="msg"></p>
-  <p class="hint">This page only sets your HR Pocket Pal password. After saving, close this page and sign in inside the app.<br>
-  هذه الصفحة لتعيين كلمة مرور HR Pocket Pal فقط. بعد الحفظ أغلق الصفحة وسجّل الدخول من التطبيق.</p>
+  <p class="hint">This page only sets your HR Pocket Pal password. After saving, close this page and sign in inside the app with your email and this password.<br>
+  هذه الصفحة لتعيين كلمة مرور HR Pocket Pal فقط. بعد الحفظ أغلق الصفحة وسجّل الدخول من التطبيق بالبريد وكلمة المرور هذه.</p>
 </div>
 <script>
 (function () {
@@ -43,6 +46,9 @@ button:disabled{opacity:.6}
   var msg = document.getElementById("msg");
   var form = document.getElementById("f");
   var btn = document.getElementById("b");
+  var p1 = document.getElementById("p");
+  var p2 = document.getElementById("p2");
+  var show = document.getElementById("show");
 
   function say(t, cls) { msg.textContent = t; msg.className = "msg " + (cls || ""); }
 
@@ -58,10 +64,15 @@ button:disabled{opacity:.6}
     return o;
   }
 
+  show.addEventListener("change", function () {
+    var t = show.checked ? "text" : "password";
+    p1.type = t; p2.type = t;
+  });
+
   var p = params(location.hash);
   if (!p.access_token) {
     var q = params(location.search);
-    if (!p.access_token) p = q;
+    if (!q.access_token) { p = {}; } else { p = q; }
   }
 
   if (p.error || p.error_code) {
@@ -73,38 +84,61 @@ button:disabled{opacity:.6}
     return;
   }
 
+  var token = p.access_token;
   form.hidden = false;
+
+  function api(path, opts) {
+    opts = opts || {};
+    opts.headers = Object.assign({
+      "Content-Type": "application/json",
+      "apikey": KEY,
+      "Authorization": "Bearer " + token
+    }, opts.headers || {});
+    return fetch(SB + path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, j: j }; });
+    });
+  }
 
   form.addEventListener("submit", function (e) {
     e.preventDefault();
-    var a = document.getElementById("p").value;
-    var b = document.getElementById("p2").value;
+    var a = p1.value, b = p2.value;
     if (a.length < 8) { say("Use at least 8 characters.\nاستخدم 8 أحرف على الأقل.", "err"); return; }
     if (a !== b) { say("The two passwords do not match.\nكلمتا المرور غير متطابقتين.", "err"); return; }
+    if (a !== a.trim()) { say("Your password starts or ends with a space. Remove the space and try again.\nكلمة المرور تبدأ أو تنتهي بمسافة. احذف المسافة وحاول مرة أخرى.", "err"); return; }
     btn.disabled = true;
     say("Saving...", "");
-    fetch(SB + "/auth/v1/user", {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        "apikey": KEY,
-        "Authorization": "Bearer " + p.access_token
-      },
-      body: JSON.stringify({ password: a })
-    }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; });
-    }).then(function (x) {
-      if (x.ok) {
+
+    api("/auth/v1/user", { method: "PUT", body: JSON.stringify({ password: a }) }).then(function (x) {
+      if (!x.ok) {
+        btn.disabled = false;
+        var m = (x.j && (x.j.msg || x.j.message || x.j.error_description)) || "Could not save the password.";
+        say(m + "\nتعذّر حفظ كلمة المرور. اطلب رسالة استعادة جديدة.", "err");
+        return;
+      }
+      return api("/auth/v1/user", { method: "GET" }).then(function (u) {
+        var email = (u.j && u.j.email) || "";
+        if (!email) throw new Error("no-email");
+        return fetch(SB + "/auth/v1/token?grant_type=password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "apikey": KEY },
+          body: JSON.stringify({ email: email, password: a })
+        }).then(function (r) {
+          return { ok: r.ok, status: r.status };
+        });
+      }).then(function (t) {
         form.hidden = true;
         try { history.replaceState(null, "", location.pathname); } catch (err) {}
-        say("Password saved. Open the HR Pocket Pal app and sign in with your email and the new password.\nتم حفظ كلمة المرور. افتح تطبيق HR Pocket Pal وسجّل الدخول بالبريد وكلمة المرور الجديدة.", "ok");
-      } else {
-        btn.disabled = false;
-        var m = (x.j && (x.j.msg || x.j.message || x.j.error_description)) || "Could not save the password. Request a new reset email and try again.";
-        say(m + "\nتعذّر حفظ كلمة المرور. اطلب رسالة استعادة جديدة.", "err");
-      }
+        if (t.ok) {
+          say("Password saved and checked. Open the HR Pocket Pal app and sign in with your email and this password.\nتم حفظ كلمة المرور والتأكد منها. افتح تطبيق HR Pocket Pal وسجّل الدخول بالبريد وكلمة المرور هذه.", "ok");
+        } else {
+          say("Password saved, but the check sign-in did not go through. Take a photo of this screen and tell HR.\nتم حفظ كلمة المرور لكن التحقق لم ينجح. صوّر هذه الشاشة وأبلغ الموارد البشرية.", "err");
+        }
+      }).catch(function () {
+        form.hidden = true;
+        say("Password saved. Open the HR Pocket Pal app and sign in with your email and this password.\nتم حفظ كلمة المرور. افتح التطبيق وسجّل الدخول.", "ok");
+      });
     }).catch(function () {
-      btn.disabled = true;
+      btn.disabled = false;
       say("Network error. Check your connection, then open the link again from your email.", "err");
     });
   });
